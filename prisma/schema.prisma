@@ -1,0 +1,487 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["public", "better_auth"]
+}
+
+// ========================================
+// BETTER AUTH USER
+// ========================================
+
+model User {
+  id                  String   @id
+  name                String
+  email               String
+  emailVerified       Boolean  @default(false)
+  image               String?
+  phoneNumber         String?  @unique
+  phoneNumberVerified Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Better Auth Admin Plugin
+  role       String    @default("user")
+  banned     Boolean   @default(false)
+  banReason  String?
+  banExpires DateTime?
+
+  sessions Session[]
+  accounts Account[]
+  profile  Profile?
+  reports  Report[]
+
+  // Missing Person Relations
+  missingPersonCases         MissingPersonCase[]
+  missingPersonRequests      MissingPersonContactRequest[]
+  missingPersonConversations MissingPersonConversation[]   @relation("MissingPersonRequester")
+  reportedConversations      MissingPersonConversation[]   @relation("MissingPersonReporter")
+  missingPersonMessages      MissingPersonMessage[]
+
+  @@unique([email])
+  @@map("user")
+  @@schema("better_auth")
+}
+
+// ========================================
+// USER SESSION
+// ========================================
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+
+  // Better Auth Admin Plugin
+  impersonatedBy String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+  @@schema("better_auth")
+}
+
+// ========================================
+// USER ACCOUNT
+// ========================================
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+  @@schema("better_auth")
+}
+
+// ========================================
+// VERIFICATION
+// ========================================
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+  @@schema("better_auth")
+}
+
+// ========================================
+// USER PROFILE
+// ========================================
+
+model Profile {
+  id     String @id @default(cuid())
+  userId String @unique
+
+  // Personal Information
+  avatarUrl String?
+  bio       String?
+
+  // Contact Information
+  whatsappNumber   String?
+  whatsappEnabled  Boolean @default(false)
+  showPhoneNumber  Boolean @default(false)
+  preferredContact String  @default("chat")
+
+  // Address Information
+  division       String?
+  district       String?
+  upazila        String?
+  union          String?
+  village        String?
+  ward           String?
+  addressDetails String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationship
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([district, upazila])
+  @@index([union, village])
+  @@map("profile")
+  @@schema("public")
+}
+
+// ========================================
+// LOST & FOUND ENUMS
+// ========================================
+
+enum ReportType {
+  LOST
+  FOUND
+
+  @@schema("public")
+}
+
+enum ReportStatus {
+  ACTIVE
+  RESOLVED
+  CLOSED
+
+  @@schema("public")
+}
+
+enum ReportRewardType {
+  CASH
+  GIFT
+  OTHER
+
+  @@schema("public")
+}
+
+// ========================================
+// LOST & FOUND REPORT
+// ========================================
+
+model Report {
+  id String @id @default(cuid())
+
+  // Report Information
+  type        ReportType
+  title       String
+  category    String
+  description String     @db.Text
+  images      String[]
+
+  // Contact Information
+  contactNumber String?
+
+  // Report Location
+  division String
+  district String
+  upazila  String
+  union    String?
+  village  String?
+  ward     String?
+  address  String?
+
+  // Incident Information
+  incidentDate DateTime
+
+  // Reward Information
+  hasReward         Boolean           @default(false)
+  rewardType        ReportRewardType?
+  rewardAmount      Int?
+  rewardDescription String?           @db.Text
+  rewardTerms       String?           @db.Text
+
+  // Report Status
+  status ReportStatus @default(ACTIVE)
+
+  // Report Owner
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type, status])
+  @@index([district, upazila])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("report")
+  @@schema("public")
+}
+
+// ========================================
+// MISSING PERSON ENUMS
+// ========================================
+
+enum MissingPersonCaseType {
+  MISSING_PERSON
+  FOUND_PERSON
+
+  @@schema("public")
+}
+
+enum MissingPersonStatus {
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  FOUND
+  CLOSED
+  REJECTED
+
+  @@schema("public")
+}
+
+enum MissingPersonImageVisibility {
+  PUBLIC
+  PRIVATE
+  ADMIN_ONLY
+
+  @@schema("public")
+}
+
+enum MissingPersonRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+
+  @@schema("public")
+}
+
+// ========================================
+// MISSING PERSON CASE
+// ========================================
+
+model MissingPersonCase {
+  id String @id @default(cuid())
+
+  // Case Information
+  caseType MissingPersonCaseType
+  status   MissingPersonStatus   @default(PENDING)
+
+  // Person Information
+  personName          String?
+  publicName          String?
+  nickname            String?
+  age                 Int?
+  ageIsApproximate    Boolean @default(false)
+  gender              String?
+  height              String?
+  physicalDescription String? @db.Text
+  distinguishingMarks String? @db.Text
+  clothingDescription String? @db.Text
+
+  // Missing / Found Information
+  incidentDate DateTime
+  incidentTime String?
+
+  division     String
+  district     String
+  upazila      String
+  union        String?
+  village      String?
+  lastSeenArea String
+
+  circumstances         String  @db.Text
+  additionalInformation String? @db.Text
+
+  // Reporter Information - PRIVATE
+  reporterName         String
+  reporterRelationship String
+  reporterPhone        String
+  reporterEmail        String?
+
+  // Consent and Privacy
+  consentToPublish Boolean @default(false)
+  consentToImage   Boolean @default(false)
+  privacyReviewed  Boolean @default(false)
+
+  // Police / GD Information
+  policeReportNumber String?
+
+  // Admin Information
+  adminNote    String?   @db.Text
+  verifiedAt   DateTime?
+  verifiedById String?
+
+  // Owner
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Relations
+  images          MissingPersonImage[]
+  contactRequests MissingPersonContactRequest[]
+  conversations   MissingPersonConversation[]
+  verifications   MissingPersonVerification[]
+  auditLogs       MissingPersonAuditLog[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([caseType, status])
+  @@index([district, upazila])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("missing_person_case")
+  @@schema("public")
+}
+
+// ========================================
+// MISSING PERSON IMAGES
+// ========================================
+
+model MissingPersonImage {
+  id         String                       @id @default(cuid())
+  imageUrl   String
+  publicId   String
+  visibility MissingPersonImageVisibility @default(ADMIN_ONLY)
+  caseId     String
+
+  missingPersonCase MissingPersonCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([caseId])
+  @@map("missing_person_image")
+  @@schema("public")
+}
+
+// ========================================
+// SECURE CONTACT REQUEST
+// ========================================
+
+model MissingPersonContactRequest {
+  id           String                     @id @default(cuid())
+  message      String                     @db.Text
+  contactPhone String?
+  status       MissingPersonRequestStatus @default(PENDING)
+  caseId       String
+  requesterId  String
+
+  missingPersonCase MissingPersonCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  requester         User              @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([caseId, status])
+  @@index([requesterId])
+  @@map("missing_person_contact_request")
+  @@schema("public")
+}
+
+// ========================================
+// PRIVATE CONVERSATION
+// ========================================
+
+model MissingPersonConversation {
+  id          String @id @default(cuid())
+  caseId      String
+  requesterId String
+  reporterId  String
+
+  missingPersonCase MissingPersonCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  requester         User              @relation("MissingPersonRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  reporter          User              @relation("MissingPersonReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  messages MissingPersonMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([caseId, requesterId])
+  @@index([reporterId])
+  @@map("missing_person_conversation")
+  @@schema("public")
+}
+
+// ========================================
+// PRIVATE MESSAGES
+// ========================================
+
+model MissingPersonMessage {
+  id             String  @id @default(cuid())
+  conversationId String
+  senderId       String
+  message        String  @db.Text
+  isRead         Boolean @default(false)
+
+  conversation MissingPersonConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                      @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@map("missing_person_message")
+  @@schema("public")
+}
+
+// ========================================
+// ADMIN VERIFICATION
+// ========================================
+
+model MissingPersonVerification {
+  id         String  @id @default(cuid())
+  caseId     String
+  reviewerId String
+  action     String
+  note       String? @db.Text
+
+  missingPersonCase MissingPersonCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([caseId])
+  @@index([reviewerId])
+  @@map("missing_person_verification")
+  @@schema("public")
+}
+
+// ========================================
+// AUDIT LOG
+// ========================================
+
+model MissingPersonAuditLog {
+  id      String  @id @default(cuid())
+  caseId  String
+  actorId String?
+  action  String
+  details String? @db.Text
+
+  missingPersonCase MissingPersonCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([caseId, createdAt])
+  @@index([actorId])
+  @@map("missing_person_audit_log")
+  @@schema("public")
+}
